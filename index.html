@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Nöbet Çizelgesi</title>
+<meta name="claude:search" content="Altı kişilik ekip için haftalık nöbet çizelgesi prototipi. Gündüz, gece ve hafta sonu nöbeti atanır, izin işaretlenir, takas yapılır, WhatsApp özeti kopyalanır. Vardiya planı, nöbet listesi.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* düzen: başlık, gün kartları, izin tablosu, toplamlar, takas, özet */
+:root{--bg:#f1f4f6;--card:#fff;--fg:#14232e;--mut:#566773;--line:#d5dde3;--acc:#0b6e75;--onacc:#fff;--bad:#b3261e;--badbg:#fdecea;--day:#fff2c9;--night:#e2e5fb;--wk:#d9f1e3}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f171d;--card:#18232b;--fg:#e6edf1;--mut:#9db0bc;--line:#2c3b46;--acc:#4cc3c9;--onacc:#06282a;--bad:#ff8a80;--badbg:#3d1c1b;--day:#453a12;--night:#282e57;--wk:#173d2a;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0f171d;--card:#18232b;--fg:#e6edf1;--mut:#9db0bc;--line:#2c3b46;--acc:#4cc3c9;--onacc:#06282a;--bad:#ff8a80;--badbg:#3d1c1b;--day:#453a12;--night:#282e57;--wk:#173d2a;color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font:15px/1.45 system-ui,sans-serif;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:20px 40px}
+main{max-width:1000px;margin:auto;display:flex;flex-direction:column;gap:24px}
+h1{font-size:1.6rem;margin:0}h2{font-size:1.1rem;margin:0 0 10px}p{margin:4px 0;color:var(--mut)}
+button,select,input,textarea{font:inherit;color:var(--fg);background:var(--card);border:1px solid var(--line);border-radius:6px;padding:8px 10px;min-height:40px;max-width:100%}
+button{cursor:pointer}button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.pri{background:var(--acc);color:var(--onacc);border-color:var(--acc);font-weight:600}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.days{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:10px}
+.day{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px;display:flex;flex-direction:column;gap:6px;min-width:0}
+.day.err{border:2px solid var(--bad)}
+.day h3{margin:0;font-size:1rem}
+.slot{display:grid;grid-template-columns:112px minmax(0,1fr) 40px;gap:6px}
+.slot select{width:100%;padding-inline:6px}
+.t0{background:var(--day)}.t1{background:var(--night)}.t2{background:var(--wk)}
+.slot.err select:nth-child(2){border:2px solid var(--bad);background:var(--badbg)}
+.warn{background:var(--badbg);color:var(--bad);border-radius:6px;padding:6px 8px;font-weight:600;font-size:.9rem}
+.scroll{overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:8px}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+th,td{padding:6px;border-bottom:1px solid var(--line);text-align:center}
+th:first-child,td:first-child{text-align:left}
+td input{width:110px}
+.leave{width:40px;padding:0}.leave[aria-pressed="true"]{background:var(--acc);color:var(--onacc);font-weight:700}
+.swap{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:8px;margin-bottom:8px}
+textarea{width:100%;min-height:220px;margin-top:8px}
+body{margin:0}[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <h1>Nöbet Çizelgesi</h1>
+  <p>6 kişilik örnek ekip. Değişiklikler yalnızca bu tarayıcıda saklanır.</p>
+  <div class="row" style="margin-top:10px">
+    <button id="prev" aria-label="Önceki hafta">‹</button><strong id="range"></strong><button id="next" aria-label="Sonraki hafta">›</button>
+    <button id="fill">Boş haftayı örnekle doldur</button><button id="reset">Sıfırla</button>
+  </div>
+</header>
+<div id="alerts" aria-live="polite"></div>
+<section><h2>Haftalık nöbetler</h2><div class="days" id="days"></div></section>
+<section><h2>Ekip ve izinli günler</h2><p>Kişinin izinli olduğu güne dokunun (İ = izinli). İsimler değiştirilebilir.</p><div class="scroll"><table id="leave"></table></div></section>
+<section><h2>Haftalık toplamlar</h2><div class="scroll"><table id="totals"></table></div></section>
+<section><h2>Nöbet takası</h2>
+  <div class="swap"><select id="a" aria-label="Birinci nöbet"></select><select id="b" aria-label="İkinci nöbet"></select></div>
+  <div class="row"><button class="pri" id="swap">Takas et</button><button id="undo" disabled>Takası geri al</button></div>
+  <p id="swapmsg" role="status"></p>
+</section>
+<section><h2>Yedek</h2>
+  <p>Yedek, tüm haftaları, isimleri ve izinleri tek bir dosyaya kaydeder.</p>
+  <div class="row"><button id="backup">Yedek al</button><button id="restore">Yedekten geri yükle</button><input type="file" id="file" accept=".json,application/json" hidden></div>
+  <p id="bakmsg" role="status"></p>
+</section>
+<section>
+  <button class="pri" id="copy" style="width:100%">WhatsApp Özeti Kopyala</button>
+  <p id="copymsg" role="status"></p><textarea id="out" hidden readonly aria-label="WhatsApp özeti"></textarea>
+</section>
+</main>
+<script>
+const TYPES=[{n:"Gündüz",h:12,t:"08–20"},{n:"Gece",h:12,t:"20–08"},{n:"Hafta Sonu",h:24,t:"08–08"}];
+const GUN=["Pazartesi","Salı","Çarşamba","Perşembe","Cuma","Cumartesi","Pazar"],KISA=["Pzt","Sal","Çar","Per","Cum","Cmt","Paz"];
+const KEY="nobet-v1",FIRST="2027-01-04";
+const $=id=>document.getElementById(id);
+const add=(d,n)=>{const x=new Date(d+"T12:00:00Z");x.setUTCDate(x.getUTCDate()+n);return x.toISOString().slice(0,10)};
+const fmt=d=>new Date(d+"T12:00:00Z").toLocaleDateString("tr-TR",{day:"numeric",month:"long",timeZone:"UTC"});
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+let week=FIRST,state,last=null,uid=Date.now();
+
+function makeWeek(start){
+  const out=[];
+  const p=[[0,1],[2,3],[4,5],[0,1],[2,3],[4],[5]];
+  p.forEach((ps,i)=>ps.forEach((k,j)=>out.push({id:++uid,d:add(start,i),t:i>4?2:j,p:k})));
+  return out;
+}
+function sample(){
+  const s={names:["Ayşe","Mehmet","Zeynep","Can","Elif","Burak"],shifts:makeWeek(FIRST),leave:{}};
+  s.leave["2|"+add(FIRST,3)]=1;
+  s.leave["5|"+add(FIRST,1)]=1;
+  s.leave["3|"+add(FIRST,4)]=1; // bilerek çakışma örneği
+  return s;
+}
+try{state=JSON.parse(localStorage.getItem(KEY))}catch(e){}
+if(!state||!Array.isArray(state.shifts))state=sample();
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(state))}catch(e){}};
+
+const days=()=>[0,1,2,3,4,5,6].map(i=>add(week,i));
+const inWeek=()=>{const d=days();return state.shifts.filter(s=>d.includes(s.d)).sort((a,b)=>a.d.localeCompare(b.d)||a.t-b.t)};
+function problems(list){
+  const out=[],bad=new Set(),g={};
+  list.forEach(s=>{if(s.p!==null)(g[s.d+"|"+s.p]=g[s.d+"|"+s.p]||[]).push(s)});
+  Object.values(g).forEach(a=>{
+    const {d,p}=a[0],who=state.names[p],when=fmt(d)+" "+GUN[days().indexOf(d)];
+    if(a.length>1){out.push({d,msg:`${who}: ${when} günü ${a.length} nöbet`});a.forEach(s=>bad.add(s.id))}
+    if(state.leave[p+"|"+d]){out.push({d,msg:`${who}: ${when} izinli ama nöbet yazılmış`});a.forEach(s=>bad.add(s.id))}
+  });
+  return {out,bad};
+}
+function totals(list){
+  return state.names.map((n,p)=>{const m=list.filter(s=>s.p===p);return{n,
+    h:m.reduce((a,s)=>a+TYPES[s.t].h,0),
+    gece:m.filter(s=>s.t===1).length,
+    hs:m.filter(s=>s.t===2||days().indexOf(s.d)>4).length}});
+}
+const label=s=>`${state.names[s.p]} · ${KISA[days().indexOf(s.d)]} ${fmt(s.d)} · ${TYPES[s.t].n}`;
+
+function render(){
+  const list=inWeek(),{out,bad}=problems(list),D=days();
+  $("range").textContent=fmt(D[0])+" – "+fmt(D[6])+" "+D[6].slice(0,4);
+  $("fill").hidden=list.length>0;
+  const empty=list.filter(s=>s.p===null).length;
+  $("alerts").innerHTML=out.length?`<div class="warn">⚠ ${out.length} uyarı<br>${out.map(o=>esc(o.msg)).join("<br>")}</div>`:"";
+  $("days").innerHTML=D.map((d,i)=>{
+    const w=out.filter(o=>o.d===d);
+    return `<div class="day${w.length?" err":""}"><h3>${GUN[i]}, ${fmt(d)}</h3>`+
+    list.filter(s=>s.d===d).map(s=>`<div class="slot${bad.has(s.id)?" err":""}">
+      <select class="t${s.t}" id="t${s.id}" data-id="${s.id}" data-k="t" aria-label="Vardiya tipi">${TYPES.map((t,k)=>`<option value="${k}"${k===s.t?" selected":""}>${t.n}</option>`).join("")}</select>
+      <select id="p${s.id}" data-id="${s.id}" data-k="p" aria-label="Kişi"><option value="">Boş</option>${state.names.map((n,k)=>`<option value="${k}"${k===s.p?" selected":""}>${esc(n)}${state.leave[k+"|"+d]?" (izinli)":""}</option>`).join("")}</select>
+      <button data-del="${s.id}" aria-label="Nöbeti sil">×</button></div>`).join("")+
+    w.map(o=>`<div class="warn">${esc(o.msg)}</div>`).join("")+
+    `<button data-add="${d}">+ Nöbet ekle</button></div>`}).join("");
+  $("leave").innerHTML="<tr><th>Kişi</th>"+D.map((d,i)=>`<th>${KISA[i]}<br>${+d.slice(8)}</th>`).join("")+"</tr>"+
+    state.names.map((n,p)=>`<tr><td><input id="n${p}" data-name="${p}" value="${esc(n)}" aria-label="${p+1}. kişinin adı" maxlength="20"></td>`+
+    D.map((d,i)=>{const on=!!state.leave[p+"|"+d];return`<td><button class="leave" data-leave="${p}|${d}" aria-pressed="${on}" aria-label="${esc(n)} ${GUN[i]} izinli">${on?"İ":"·"}</button></td>`}).join("")+"</tr>").join("");
+  $("totals").innerHTML="<tr><th>Kişi</th><th>Toplam saat</th><th>Gece</th><th>Hafta sonu</th></tr>"+
+    totals(list).map(t=>`<tr><td>${esc(t.n)}</td><td>${t.h}</td><td>${t.gece}</td><td>${t.hs}</td></tr>`).join("")+
+    (empty?`<tr><td colspan="4">${empty} nöbet henüz boş</td></tr>`:"");
+  const full=list.filter(s=>s.p!==null);
+  ["a","b"].forEach(id=>{const el=$(id),v=el.value;
+    el.innerHTML=`<option value="">${id==="a"?"1.":"2."} kişinin nöbetini seçin</option>`+full.map(s=>`<option value="${s.id}">${esc(label(s))}</option>`).join("");
+    el.value=full.some(s=>String(s.id)===v)?v:""});
+  $("undo").disabled=!last;
+  $("out").hidden=true;$("copymsg").textContent="";
+}
+const commit=()=>{save();render()};
+const byId=id=>state.shifts.find(s=>s.id===+id);
+
+document.addEventListener("change",e=>{const t=e.target;
+  if(t.dataset.k){const s=byId(t.dataset.id);s[t.dataset.k]=t.value===""?null:+t.value;last=null;$("swapmsg").textContent="";commit()}
+  if(t.dataset.name!==undefined){state.names[+t.dataset.name]=t.value.trim()||("Kişi "+(+t.dataset.name+1));commit()}
+});
+document.addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;
+  if(b.dataset.leave){const k=b.dataset.leave;state.leave[k]?delete state.leave[k]:state.leave[k]=1;commit();document.querySelector(`[data-leave="${k}"]`).focus()}
+  if(b.dataset.del){state.shifts=state.shifts.filter(s=>s.id!==+b.dataset.del);last=null;commit()}
+  if(b.dataset.add){const i=days().indexOf(b.dataset.add);state.shifts.push({id:++uid,d:b.dataset.add,t:i>4?2:0,p:null});commit()}
+});
+$("prev").onclick=()=>{week=add(week,-7);last=null;$("swapmsg").textContent="";render()};
+$("next").onclick=()=>{week=add(week,7);last=null;$("swapmsg").textContent="";render()};
+$("fill").onclick=()=>{state.shifts.push(...makeWeek(week));commit()};
+let arm;
+$("reset").onclick=e=>{const b=e.target;
+  if(!arm){b.textContent="Emin misiniz? Tekrar dokunun";arm=setTimeout(()=>{arm=0;b.textContent="Sıfırla"},3000);return}
+  clearTimeout(arm);arm=0;b.textContent="Sıfırla";state=sample();week=FIRST;last=null;$("swapmsg").textContent="";commit()};
+function doSwap(x,y){const t=x.p;x.p=y.p;y.p=t}
+$("swap").onclick=()=>{
+  const x=byId($("a").value),y=byId($("b").value),m=$("swapmsg");
+  if(!x||!y){m.textContent="İki nöbet de seçilmeli.";return}
+  if(x.p===y.p){m.textContent="Takas için iki farklı kişinin nöbetini seçin.";return}
+  const text=`${label(x)} ⇄ ${label(y)}`;
+  doSwap(x,y);last=[x.id,y.id];$("a").value=$("b").value="";commit();
+  const bad=problems(inWeek()).bad;
+  m.textContent="Takas yapıldı: "+text+(bad.has(x.id)||bad.has(y.id)?" — Dikkat: bu takas bir uyarı oluşturuyor.":"");
+};
+$("undo").onclick=()=>{if(!last)return;doSwap(byId(last[0]),byId(last[1]));last=null;$("swapmsg").textContent="Takas geri alındı.";commit()};
+function summary(){
+  const list=inWeek(),D=days(),{out}=problems(list);
+  let s=`*NÖBET ÇİZELGESİ*\n${fmt(D[0])} – ${fmt(D[6])} ${D[6].slice(0,4)}\n`;
+  D.forEach((d,i)=>{const m=list.filter(x=>x.d===d);s+=`\n*${GUN[i]} ${fmt(d)}*\n`+(m.length?m.map(x=>`• ${TYPES[x.t].n} (${TYPES[x.t].t}): ${x.p===null?"BOŞ":state.names[x.p]}`).join("\n"):"• Nöbet yok")+"\n";
+    const iz=state.names.filter((n,p)=>state.leave[p+"|"+d]);if(iz.length)s+=`_İzinli: ${iz.join(", ")}_\n`});
+  s+="\n*Toplamlar*\n"+totals(list).map(t=>`${t.n}: ${t.h} saat, ${t.gece} gece, ${t.hs} hafta sonu`).join("\n");
+  if(out.length)s+="\n\n⚠️ *Çözülmesi gerekenler*\n"+out.map(o=>"• "+o.msg).join("\n");
+  return s;
+}
+$("copy").onclick=()=>{
+  const text=summary(),m=$("copymsg"),o=$("out");
+  const fail=()=>{o.value=text;o.hidden=false;o.focus();o.select();m.textContent="Otomatik kopyalanamadı. Metin seçili, elle kopyalayın."};
+  try{navigator.clipboard.writeText(text).then(()=>{m.textContent="Kopyalandı. WhatsApp'ta sohbete yapıştırın."},fail)}catch(e){fail()}
+};
+function valid(d){
+  const n=d&&d.names,int=(v,max)=>Number.isInteger(v)&&v>=0&&v<max;
+  return Array.isArray(n)&&n.length===6&&n.every(x=>typeof x==="string")&&
+    Array.isArray(d.shifts)&&d.shifts.every(x=>x&&Number.isSafeInteger(x.id)&&/^\d{4}-\d{2}-\d{2}$/.test(x.d)&&int(x.t,3)&&(x.p===null||int(x.p,6)))&&
+    new Set(d.shifts.map(x=>x.id)).size===d.shifts.length&&
+    !!d.leave&&typeof d.leave==="object";
+}
+$("backup").onclick=()=>{
+  const a=document.createElement("a");
+  a.href=URL.createObjectURL(new Blob([JSON.stringify(state,null,2)],{type:"application/json"}));
+  a.download="nobet-yedek-"+new Date().toLocaleDateString("sv-SE")+".json";
+  document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+  $("bakmsg").textContent="Yedek dosyası indirildi: "+a.download;
+};
+$("restore").onclick=()=>$("file").click();
+$("file").onchange=async e=>{
+  const f=e.target.files[0];if(!f)return;
+  const m=$("bakmsg");
+  try{
+    const d=JSON.parse(await f.text());
+    if(!valid(d))throw 0;
+    if(!confirm("Mevcut çizelge yedektekiyle değiştirilecek. Devam edilsin mi?"))return;
+    state=d;last=null;uid=Math.max(Date.now(),...d.shifts.map(x=>x.id));
+    week=d.shifts.map(x=>x.d).sort().pop()||FIRST;
+    week=add(week,-((new Date(week+"T12:00:00Z").getUTCDay()+6)%7));
+    $("swapmsg").textContent="";commit();m.textContent="Yedek geri yüklendi.";
+  }catch(err){m.textContent="Bu dosya geçerli bir nöbet yedeği değil. Çizelge değiştirilmedi."}
+  finally{e.target.value=""}
+};
+render();
+</script>
+</body>
+</html>
